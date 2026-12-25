@@ -1,2 +1,52 @@
-# muscle-cars-billing
-Free, open-source mobile-friendly billing and invoice app for Muscle Cars Accessories
+# Muscle Cars Accessories Billing
+
+Open-source, mobile-friendly billing app based on the supplied design and PRD. Its UI and invoice print view use HTML, CSS and JavaScript. The optional local server uses only Python's standard library and SQLite. There are no package dependencies, paid services, API keys, analytics or externally hosted fonts.
+
+## Free hosted demo
+
+After GitHub Pages finishes deploying, open:
+
+**https://musclecars9003-stack.github.io/muscle-cars-billing/**
+
+Sign in with **admin / 12345**.
+
+### Important: understand the free Pages limitations
+
+GitHub Pages hosts static files only; it cannot run the Python/SQLite backend. The Pages version therefore stores data in browser storage on that device and browser. It does **not** sync to another phone/computer, and clearing browser site data can erase invoices. Download a JSON backup from Settings regularly and print important invoices to PDF.
+
+The demo's login is only a convenience lock, not secure authentication: its initial password and code are public. Do not use the Pages demo for private or sensitive customer information, and do not treat it as the protected business system of record.
+
+For private real-business data, use the local Python/SQLite version below on a trusted device, or deploy the server behind a secure host with persistent storage, HTTPS and backups. Free static GitHub hosting alone cannot provide that server/database.
+
+## Run locally with a persistent SQLite database
+
+Install Python 3, then run:
+
+```sh
+python3 server.py
+```
+
+Open `http://127.0.0.1:8000` and sign in with **admin / 12345**. Change the password in Settings before entering real data. Local mode stores a salted password hash and uses SQLite in `billing.sqlite3`. Set `BILLING_DB`, `BILLING_HOST` or `BILLING_PORT` to override its defaults. Do not expose the local server directly to the internet.
+
+## Features
+
+- Dashboard, customer and product registers, invoice reports and CSV export.
+- Multi-item invoices, per-line discounts, INR calculations, and Indian Rupees amount-in-words.
+- MCA001 sequential invoice numbering and searchable invoice history.
+- Reopen and reprint old invoices; prepare WhatsApp/Gmail messages. Download/print the PDF and attach it yourself; no false delivery confirmation.
+- A4 monochrome invoice print style. QR is omitted until the owner uploads the approved payment QR.
+- Settings for business details, series and payment terms; full reset in Settings with exact phrase `RESET ALL DATA`.
+
+## Business rules
+
+- No GST/tax is calculated because the PRD does not define tax rules.
+- Subtotal is the sum after line discounts; grand total is the same because the MVP has no tax or additional charge.
+- The source design's QR artwork is not assumed to be a valid payment destination.
+- Bank details are intentionally left blank in the public source; enter them privately in Settings on a trusted local install. Do not put bank account information into the public Pages demo.
+- Reset removes invoices, customers and products, restores settings and restarts numbering at MCA001. This is destructive and should not be used after real invoices unless intentionally restarting records.
+
+## Test
+
+```sh
+python3 -m unittest -v
+```
