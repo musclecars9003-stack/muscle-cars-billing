@@ -315,6 +315,7 @@ function renderNewBill() {
           <div class="field wide"><label for="customer-address">Address <span class="required">*</span></label><textarea id="customer-address" placeholder="Enter billing address"></textarea></div>
         </div>
         <div class="bill-items"><div class="items-head">▣ &nbsp; Items</div>
+          <p class="item-tax-note">Enter each discount as a fixed rupee amount. GST is automatically calculated at 18% on the amount after discount.</p>
           <div class="table-wrap"><table class="item-table"><thead><tr><th>S.No</th><th>Description</th><th>HSN / SAC</th><th>Qty</th><th>Rate</th><th>Discount</th><th>GST (18%)</th><th>Amount</th><th></th></tr></thead>
             <tbody id="item-rows">${state.billItems.map(itemRow).join("")}</tbody></table></div>
           <div class="add-item-row"><button class="btn amber small" id="add-item">＋ Add Item</button></div>
