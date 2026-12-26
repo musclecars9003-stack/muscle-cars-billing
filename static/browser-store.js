@@ -33,6 +33,17 @@
   state.nextCustomerId ||= Math.max(0, ...state.customers.map(row => row.id)) + 1;
   state.nextProductId ||= Math.max(0, ...state.products.map(row => row.id)) + 1;
   state.nextInvoiceId ||= Math.max(0, ...state.invoices.map(row => row.id)) + 1;
+  for (const invoice of state.invoices) {
+    invoice.gst_total ??= "0.00";
+    for (const item of invoice.items || []) {
+      if (item.discount_amount === undefined) {
+        const gross = Number(item.gross_amount ?? Number(item.quantity) * Number(item.rate));
+        item.discount_amount = (gross * Number(item.discount_percent || 0) / 100).toFixed(2);
+      }
+      item.gst_percent ??= "0";
+      item.gst_amount ??= "0.00";
+    }
+  }
   const persist = () => localStorage.setItem(STORE_KEY, JSON.stringify(state));
   window.mcaDownloadBackup = () => {
     const { password, ...backup } = state;
@@ -93,10 +104,11 @@
     for (let i = 0; i < body.items.length; i++) {
       const item = body.items[i];
       if (!String(item.description || "").trim()) return `Item ${i + 1} description is required.`;
-      const qty = Number(item.quantity), rate = Number(item.rate), discount = Number(item.discount_percent);
+      const qty = Number(item.quantity), rate = Number(item.rate), discount = Number(item.discount_amount);
       if (!Number.isFinite(qty) || qty <= 0) return `Item ${i + 1} quantity is outside the allowed range.`;
       if (!Number.isFinite(rate) || rate < 0) return `Item ${i + 1} rate is outside the allowed range.`;
-      if (!Number.isFinite(discount) || discount < 0 || discount > 100) return `Item ${i + 1} discount is outside the allowed range.`;
+      if (!Number.isFinite(discount) || discount < 0) return `Item ${i + 1} discount is outside the allowed range.`;
+      if (discount > qty * rate) return `Item ${i + 1} discount cannot exceed its amount.`;
     }
     return "";
   };
@@ -210,19 +222,22 @@
       const error = validInvoice(body || {});
       if (error) return errorResponse(error);
       const customer = body.customer_id ? state.customers.find(item => item.id === Number(body.customer_id)) : null;
-      const totalDiscount = body.items.reduce((sum, item) => {
-        const gross = Number(item.quantity) * Number(item.rate);
-        return sum + Math.round(gross * Number(item.discount_percent) / 100 * 100) / 100;
-      }, 0);
+      const totalDiscount = body.items.reduce((sum, item) => sum + Math.round(Number(item.discount_amount) * 100) / 100, 0);
+      let gstTotal = 0;
       const items = body.items.map((item, index) => {
         const gross = Math.round(Number(item.quantity) * Number(item.rate) * 100) / 100;
-        const discount = Math.round(gross * Number(item.discount_percent) / 100 * 100) / 100;
+        const discount = Math.round(Number(item.discount_amount) * 100) / 100;
         const net = Math.round((gross - discount) * 100) / 100;
+        const gst = Math.round(net * 0.18 * 100) / 100;
+        gstTotal += gst;
         return { id: index + 1, line_number: index + 1, description: item.description.trim(), hsn_sac: item.hsn_sac || "",
-          quantity: String(item.quantity), rate: Number(item.rate).toFixed(2), discount_percent: String(item.discount_percent),
-          gross_amount: gross.toFixed(2), discount_amount: discount.toFixed(2), net_amount: net.toFixed(2) };
+          quantity: String(item.quantity), rate: Number(item.rate).toFixed(2), discount_percent: "0",
+          discount_amount: discount.toFixed(2), gst_percent: "18", gst_amount: gst.toFixed(2),
+          gross_amount: gross.toFixed(2), net_amount: net.toFixed(2) };
       });
       const subtotal = items.reduce((sum, item) => sum + Number(item.net_amount), 0);
+      gstTotal = Math.round(gstTotal * 100) / 100;
+      const grandTotal = Math.round((subtotal + gstTotal) * 100) / 100;
       const sequence = state.settings.next_sequence++;
       const invoice = {
         id: state.nextInvoiceId++, invoice_no: `${state.settings.prefix}${String(sequence).padStart(3, "0")}`,
@@ -230,8 +245,8 @@
         customer_id: customer?.id || null, customer_name: body.customer_name.trim(),
         customer_address: body.customer_address.trim(), customer_phone: customer?.phone || "",
         customer_email: customer?.email || "", payment_terms: String(body.payment_terms || "").trim(),
-        subtotal: subtotal.toFixed(2), discount_total: totalDiscount.toFixed(2), grand_total: subtotal.toFixed(2),
-        amount_words: amountWords(subtotal), notes: String(body.notes || "").trim(), status: "Issued",
+        subtotal: subtotal.toFixed(2), discount_total: totalDiscount.toFixed(2), gst_total: gstTotal.toFixed(2),
+        grand_total: grandTotal.toFixed(2), amount_words: amountWords(grandTotal), notes: String(body.notes || "").trim(), status: "Issued",
         created_at: new Date().toISOString(), items,
         activity: [{ event_type: "created", event_time: new Date().toISOString(), metadata: "{}" }]
       };

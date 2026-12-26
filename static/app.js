@@ -165,18 +165,23 @@ async function loadPage() {
 }
 
 function pageContent() { return root.querySelector("#page-content"); }
-function blankItem() { return { description: "", hsn_sac: "", quantity: "1", rate: "0.00", discount_percent: "0" }; }
+function blankItem() { return { description: "", hsn_sac: "", quantity: "1", rate: "0.00", discount_amount: "0.00" }; }
 function formatNumber(value) {
   const number = Number(value || 0);
   return Number.isFinite(number) ? number : 0;
 }
-function itemNet(item) {
-  const gross = formatNumber(item.quantity) * formatNumber(item.rate);
-  return Math.round(gross * (1 - formatNumber(item.discount_percent) / 100) * 100) / 100;
+function roundMoney(value) { return Math.round((value + Number.EPSILON) * 100) / 100; }
+function itemGross(item) {
+  return roundMoney(formatNumber(item.quantity) * formatNumber(item.rate));
 }
+function itemDiscount(item) { return roundMoney(formatNumber(item.discount_amount)); }
+function itemNet(item) { return roundMoney(itemGross(item) - itemDiscount(item)); }
+function itemGst(item) { return roundMoney(itemNet(item) * 0.18); }
+function itemTotal(item) { return roundMoney(itemNet(item) + itemGst(item)); }
 function billTotals() {
-  const total = state.billItems.reduce((sum, item) => sum + itemNet(item), 0);
-  return Math.round(total * 100) / 100;
+  const subtotal = roundMoney(state.billItems.reduce((sum, item) => sum + itemNet(item), 0));
+  const gstTotal = roundMoney(state.billItems.reduce((sum, item) => sum + itemGst(item), 0));
+  return { subtotal, gstTotal, grandTotal: roundMoney(subtotal + gstTotal) };
 }
 
 function renderDashboard() {
@@ -231,10 +236,14 @@ function previewMarkup(invoice = null) {
   const terms = invoice?.payment_terms ?? pageContent()?.querySelector("#payment-terms")?.value ?? settings.payment_terms ?? "";
   const lines = invoice?.items || state.billItems.map((item, index) => ({
     line_number: index + 1, description: item.description, hsn_sac: item.hsn_sac,
-    quantity: item.quantity, rate: item.rate, discount_percent: item.discount_percent,
-    net_amount: itemNet(item)
+    quantity: item.quantity, rate: item.rate, discount_amount: item.discount_amount,
+    discount_percent: "0", gst_percent: "18", gst_amount: itemGst(item),
+    net_amount: itemNet(item), line_total: itemTotal(item)
   }));
-  const total = invoice ? Number(invoice.grand_total) : billTotals();
+  const totals = billTotals();
+  const subtotal = invoice ? Number(invoice.subtotal) : totals.subtotal;
+  const gstTotal = invoice ? Number(invoice.gst_total || 0) : totals.gstTotal;
+  const total = invoice ? Number(invoice.grand_total) : totals.grandTotal;
   const number = invoice?.invoice_no || `${settings.prefix || "MCA"}${String(settings.next_sequence || 1).padStart(3, "0")} (preview)`;
   const rows = [...lines];
   while (rows.length < 8) rows.push(null);
@@ -245,14 +254,14 @@ function previewMarkup(invoice = null) {
       <p><b>Customer / Party Name:</b> &nbsp;${esc(name)}</p><p><b>Address:</b> &nbsp;${esc(address)}</p></div>
       <div><p><b>Invoice No:</b> &nbsp;${esc(number)}</p><p><b>Date:</b> &nbsp;${shortDate(dateValue)}</p>
       <p><b>Payment Terms:</b> &nbsp;${esc(terms)}</p></div></section>
-    <table class="paper-table"><thead><tr><th>S.No</th><th>Description</th><th>HSN / SAC</th><th>Qty</th><th>Rate</th><th>Disc. %</th><th>Amount</th></tr></thead>
+    <table class="paper-table"><thead><tr><th>S.No</th><th>Description</th><th>HSN / SAC</th><th>Qty</th><th>Rate</th><th>Discount</th><th>GST (18%)</th><th>Amount</th></tr></thead>
       <tbody>${rows.map((line, i) => line ? `<tr><td>${i + 1}</td><td>${esc(line.description)}</td><td>${esc(line.hsn_sac)}</td>
-        <td>${esc(line.quantity)}</td><td>${money(line.rate)}</td><td>${esc(line.discount_percent)}%</td><td>${money(line.net_amount)}</td></tr>`
-        : `<tr><td>&nbsp;</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>`).join("")}
-        <tr class="paper-total"><td colspan="6">TOTAL</td><td>${money(total)}</td></tr></tbody></table>
+        <td>${esc(line.quantity)}</td><td>${money(line.rate)}</td><td>${money(line.discount_amount)}</td><td>${money(line.gst_amount)}</td><td>${money(line.line_total ?? (Number(line.net_amount) + Number(line.gst_amount || 0)))}</td></tr>`
+        : `<tr><td>&nbsp;</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>`).join("")}
+        <tr class="paper-total"><td colspan="7">TOTAL</td><td>${money(total)}</td></tr></tbody></table>
     <div class="paper-bottom"><div><p><b>Amount in Words:</b> &nbsp;${esc(invoice?.amount_words || amountWordsClient(total))}</p>
       <p><b>Notes:</b> &nbsp;${esc(invoice?.notes || pageContent()?.querySelector("#invoice-notes")?.value || "")}</p></div>
-      <div><p><b>Subtotal:</b> &nbsp;${money(invoice?.subtotal ?? total)}</p><p><b>Grand Total:</b> &nbsp;${money(invoice?.grand_total ?? total)}</p></div></div>
+      <div><p><b>Subtotal:</b> &nbsp;${money(subtotal)}</p><p><b>GST (18%):</b> &nbsp;${money(gstTotal)}</p><p><b>Grand Total:</b> &nbsp;${money(total)}</p></div></div>
     <div class="bank-block"><div class="signature">Authorised Signatory</div>
       <div class="bank-info"><b>BANK TRANSFER (N/W BANKING)</b><br>Account Number: ${esc(settings.account_number || "")}<br>IFSC: ${esc(settings.ifsc || "")}</div>
       <div class="qr-block">${settings.qr_data ? `<img src="${settings.qr_data}" alt="Configured payment QR"><span>SCAN TO PAY</span>` : `<span>Payment QR<br>not configured</span>`}</div></div>
@@ -306,13 +315,14 @@ function renderNewBill() {
           <div class="field wide"><label for="customer-address">Address <span class="required">*</span></label><textarea id="customer-address" placeholder="Enter billing address"></textarea></div>
         </div>
         <div class="bill-items"><div class="items-head">▣ &nbsp; Items</div>
-          <div class="table-wrap"><table class="item-table"><thead><tr><th>S.No</th><th>Description</th><th>HSN / SAC</th><th>Qty</th><th>Rate</th><th>Disc.%</th><th>Amount</th><th></th></tr></thead>
+          <div class="table-wrap"><table class="item-table"><thead><tr><th>S.No</th><th>Description</th><th>HSN / SAC</th><th>Qty</th><th>Rate</th><th>Discount</th><th>GST (18%)</th><th>Amount</th><th></th></tr></thead>
             <tbody id="item-rows">${state.billItems.map(itemRow).join("")}</tbody></table></div>
           <div class="add-item-row"><button class="btn amber small" id="add-item">＋ Add Item</button></div>
         </div>
-        <div class="totals-box"><div><span class="field-label">Amount in Words</span><div class="word-display" id="amount-words">${esc(amountWordsClient(billTotals()))}</div></div>
-          <div><div class="sumline"><span>Subtotal:</span><span id="subtotal">${money(billTotals())}</span></div>
-            <div class="grand-total"><span>Grand Total:</span><strong id="grand-total">${money(billTotals())}</strong></div></div></div>
+        <div class="totals-box"><div><span class="field-label">Amount in Words</span><div class="word-display" id="amount-words">${esc(amountWordsClient(billTotals().grandTotal))}</div></div>
+          <div><div class="sumline"><span>Subtotal:</span><span id="subtotal">${money(billTotals().subtotal)}</span></div>
+            <div class="sumline"><span>GST (18%):</span><span id="gst-total">${money(billTotals().gstTotal)}</span></div>
+            <div class="grand-total"><span>Grand Total:</span><strong id="grand-total">${money(billTotals().grandTotal)}</strong></div></div></div>
         <div class="field" style="margin-top:13px"><label for="invoice-notes">Notes</label><input id="invoice-notes" placeholder="Optional notes"></div>
         <div class="bill-actions"><button class="btn navy" id="clear-bill">⟳ &nbsp; Clear</button>
           <button class="btn" id="save-bill">▣ &nbsp; Save Invoice</button><button class="btn outline" id="preview-print">▣ &nbsp; Print Preview</button></div>
@@ -320,7 +330,9 @@ function renderNewBill() {
     </section>
     <section class="preview-panel"><div class="section-head">Invoice Preview<div class="preview-toolbar">
       <button id="zoom-preview" title="Zoom preview">⌕</button><button id="print-preview" title="Print invoice">▣</button></div></div>
-      <div class="paper-wrap" id="paper-wrap">${previewMarkup()}</div></section></div>`;
+      <div class="paper-wrap" id="paper-wrap">${previewMarkup()}</div></section></div>
+    <aside class="calculation-popup" id="calculation-popup" role="dialog" aria-modal="false"
+      aria-labelledby="calculation-popup-title" hidden></aside>`;
   pageContent().querySelector("#bill-customer").addEventListener("change", event => {
     state.billCustomerId = event.target.value;
     const customer = state.customers.find(item => String(item.id) === event.target.value);
@@ -357,6 +369,9 @@ function renderNewBill() {
   pageContent().querySelector("#zoom-preview").onclick = () => {
     pageContent().querySelector("#paper-wrap").classList.toggle("zoomed-preview");
   };
+  pageContent().querySelector("#calculation-popup").addEventListener("click", event => {
+    if (event.target.closest("[data-close-calculation]")) event.currentTarget.hidden = true;
+  });
 }
 
 function itemRow(item, index) {
@@ -366,18 +381,22 @@ function itemRow(item, index) {
     <td><input aria-label="Item ${index + 1} HSN / SAC" data-field="hsn_sac" placeholder="-" value="${esc(item.hsn_sac)}"></td>
     <td><input aria-label="Item ${index + 1} quantity" data-field="quantity" type="number" step="any" min="0.000001" value="${esc(item.quantity)}"></td>
     <td><input aria-label="Item ${index + 1} rate" data-field="rate" type="number" step="0.01" min="0" value="${esc(item.rate)}"></td>
-    <td><input aria-label="Item ${index + 1} discount percent" data-field="discount_percent" type="number" step="any" min="0" max="100" value="${esc(item.discount_percent)}"></td>
-    <td class="line-total">${money(itemNet(item))}</td><td class="remove-cell"><button class="btn danger small icon" data-remove-item="${index}" aria-label="Remove item ${index + 1}">×</button></td></tr>`;
+    <td><input aria-label="Item ${index + 1} discount amount in rupees" data-field="discount_amount" type="number" step="0.01" min="0" value="${esc(item.discount_amount)}"></td>
+    <td class="line-gst">${money(itemGst(item))}</td><td class="line-total">${money(itemTotal(item))}</td>
+    <td class="remove-cell"><button class="btn danger small icon" data-remove-item="${index}" aria-label="Remove item ${index + 1}">×</button></td></tr>`;
 }
 
 function updateItemInput(event) {
   const input = event.target.closest("[data-field]");
   if (!input) return;
   const index = Number(input.closest("[data-item-index]").dataset.itemIndex);
+  const field = input.dataset.field;
   state.billItems[index][input.dataset.field] = input.value;
+  let selectedProduct = false;
   if (input.dataset.field === "description") {
     const product = state.products.find(entry => entry.description === input.value);
     if (product) {
+      selectedProduct = true;
       state.billItems[index].hsn_sac = product.hsn_sac;
       state.billItems[index].rate = product.default_rate;
       const row = input.closest("tr");
@@ -386,19 +405,43 @@ function updateItemInput(event) {
     }
   }
   const amount = input.closest("tr").querySelector(".line-total");
-  amount.textContent = money(itemNet(state.billItems[index]));
+  amount.textContent = money(itemTotal(state.billItems[index]));
+  input.closest("tr").querySelector(".line-gst").textContent = money(itemGst(state.billItems[index]));
   updateTotals();
   refreshPreview();
+  if (["quantity", "rate", "discount_amount"].includes(field) || selectedProduct) {
+    showCalculationPopup();
+  }
+}
+
+function showCalculationPopup() {
+  const popup = pageContent().querySelector("#calculation-popup");
+  if (!popup) return;
+  const totals = billTotals();
+  popup.innerHTML = `<div class="calculation-popup-head"><strong id="calculation-popup-title">Invoice Calculation</strong>
+      <button class="btn outline small" type="button" data-close-calculation aria-label="Close calculation popup">Close</button></div>
+    <div class="table-wrap"><table class="calculation-table"><thead><tr><th>Item</th><th>Rate × Qty</th><th>Gross</th>
+      <th>Discount</th><th>Taxable</th><th>GST 18%</th><th>Line Total</th></tr></thead><tbody>
+      ${state.billItems.map((item, index) => `<tr><td>${esc(item.description || `Item ${index + 1}`)}</td>
+        <td>${money(item.rate)} × ${esc(item.quantity)}</td><td>${money(itemGross(item))}</td>
+        <td>${money(itemDiscount(item))}</td><td>${money(itemNet(item))}</td>
+        <td>${money(itemGst(item))}</td><td>${money(itemTotal(item))}</td></tr>`).join("")}</tbody></table></div>
+    <div class="calculation-popup-totals"><span>Subtotal (after discounts): <b>${money(totals.subtotal)}</b></span>
+      <span>Total GST: <b>${money(totals.gstTotal)}</b></span>
+      <span>Grand Total: <b>${money(totals.grandTotal)}</b></span></div>`;
+  popup.hidden = false;
 }
 
 function updateTotals() {
-  const total = billTotals();
+  const totals = billTotals();
   const subtotal = pageContent().querySelector("#subtotal");
   const grand = pageContent().querySelector("#grand-total");
   const words = pageContent().querySelector("#amount-words");
-  if (subtotal) subtotal.textContent = money(total);
-  if (grand) grand.textContent = money(total);
-  if (words) words.textContent = amountWordsClient(total);
+  if (subtotal) subtotal.textContent = money(totals.subtotal);
+  const gst = pageContent().querySelector("#gst-total");
+  if (gst) gst.textContent = money(totals.gstTotal);
+  if (grand) grand.textContent = money(totals.grandTotal);
+  if (words) words.textContent = amountWordsClient(totals.grandTotal);
 }
 function refreshBillEditor() {
   const rows = pageContent().querySelector("#item-rows");

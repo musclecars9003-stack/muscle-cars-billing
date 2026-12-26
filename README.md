@@ -31,7 +31,7 @@ Open `http://127.0.0.1:8000` and sign in with **admin / 12345**. Change the pass
 ## Features
 
 - Dashboard, customer and product registers, invoice reports and CSV export.
-- Multi-item invoices, per-line discounts, INR calculations, and Indian Rupees amount-in-words.
+- Multi-item invoices, per-line rupee discounts, automatic 18% GST, INR calculations, and Indian Rupees amount-in-words.
 - MCA001 sequential invoice numbering and searchable invoice history.
 - Reopen and reprint old invoices; prepare WhatsApp/Gmail messages. Download/print the PDF and attach it yourself; no false delivery confirmation.
 - A4 monochrome invoice print style. QR is omitted until the owner uploads the approved payment QR.
@@ -39,8 +39,8 @@ Open `http://127.0.0.1:8000` and sign in with **admin / 12345**. Change the pass
 
 ## Business rules
 
-- No GST/tax is calculated because the PRD does not define tax rules.
-- Subtotal is the sum after line discounts; grand total is the same because the MVP has no tax or additional charge.
+- Enter discounts as rupee amounts for each item. GST is calculated at 18% on each item's amount after its discount.
+- Subtotal is the sum after line discounts and before GST; grand total is subtotal plus the GST total.
 - The source design's QR artwork is not assumed to be a valid payment destination.
 - Bank details are intentionally left blank in the public source; enter them privately in Settings on a trusted local install. Do not put bank account information into the public Pages demo.
 - Reset removes invoices, customers and products, restores settings and restarts numbering at MCA001. This is destructive and should not be used after real invoices unless intentionally restarting records.

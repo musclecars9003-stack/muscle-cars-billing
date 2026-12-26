@@ -180,6 +180,18 @@ tbody tr:hover { background:#f3f8fd; }
 .signature { width:30%; border-top:1px solid #444; padding-top:5px; }
 .paper-thanks { border-top:1px solid #aaa; margin-top:10px; padding-top:5px; text-align:center; font-size:8px; color:#555; font-weight:bold; }
 .history-actions { display:flex; gap:5px; }
+.calculation-popup {
+  position:fixed; right:22px; bottom:20px; z-index:30; display:grid; gap:12px;
+  width:min(900px,calc(100vw - 44px)); max-height:55vh; overflow:auto;
+  padding:15px; border:1px solid #9ab4d0; border-radius:12px; background:white;
+  box-shadow:0 12px 40px #00183155;
+}
+.calculation-popup[hidden] { display:none; }
+.calculation-popup-head { display:flex; align-items:center; justify-content:space-between; gap:12px; color:var(--navy); }
+.calculation-table { min-width:690px; }
+.calculation-table th, .calculation-table td { padding:7px; white-space:nowrap; }
+.calculation-popup-totals { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:12px 20px; font-size:13px; }
+.calculation-popup-totals b { color:var(--navy); }
 .settings-section { margin-top:19px; }
 .danger-zone { border:1px solid #e8c1be; background:#fffafa; }
 .danger-zone .panel-title { color:#8f1b15; }
@@ -218,6 +230,8 @@ tbody tr:hover { background:#f3f8fd; }
   .nav-btn { flex:0 0 48px; min-height:44px; border-radius:9px; }
   .nav-spacer, .nav-btn.logout-nav { display:none; }
   .workspace { padding:15px 11px 28px; }
+  .calculation-popup { right:8px; bottom:8px; width:calc(100vw - 16px); max-height:48vh; padding:10px; }
+  .calculation-popup-totals { justify-content:flex-start; font-size:12px; }
   .page-heading h1 { font-size:22px; }
   .page-heading p { font-size:12px; }
   .page-heading { flex-wrap:wrap; }

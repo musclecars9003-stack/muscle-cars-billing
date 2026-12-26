@@ -135,6 +135,7 @@ def initialize_database(path: Path | None = None) -> None:
                 payment_terms TEXT NOT NULL DEFAULT '',
                 subtotal TEXT NOT NULL,
                 discount_total TEXT NOT NULL,
+                gst_total TEXT NOT NULL DEFAULT '0.00',
                 grand_total TEXT NOT NULL,
                 amount_words TEXT NOT NULL,
                 notes TEXT NOT NULL DEFAULT '',
@@ -149,9 +150,11 @@ def initialize_database(path: Path | None = None) -> None:
                 hsn_sac TEXT NOT NULL DEFAULT '',
                 quantity TEXT NOT NULL,
                 rate TEXT NOT NULL,
-                discount_percent TEXT NOT NULL,
+                discount_percent TEXT NOT NULL DEFAULT '0',
+                discount_amount TEXT NOT NULL DEFAULT '0.00',
+                gst_percent TEXT NOT NULL DEFAULT '0',
+                gst_amount TEXT NOT NULL DEFAULT '0.00',
                 gross_amount TEXT NOT NULL,
-                discount_amount TEXT NOT NULL,
                 net_amount TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS invoice_activity (
@@ -165,6 +168,20 @@ def initialize_database(path: Path | None = None) -> None:
             CREATE INDEX IF NOT EXISTS invoice_customer_idx ON invoices(customer_name);
             """
         )
+        invoice_columns = {row["name"] for row in db.execute("PRAGMA table_info(invoices)")}
+        if "gst_total" not in invoice_columns:
+            db.execute("ALTER TABLE invoices ADD COLUMN gst_total TEXT NOT NULL DEFAULT '0.00'")
+        item_columns = {row["name"] for row in db.execute("PRAGMA table_info(invoice_items)")}
+        if "discount_amount" not in item_columns:
+            db.execute("ALTER TABLE invoice_items ADD COLUMN discount_amount TEXT NOT NULL DEFAULT '0.00'")
+            db.execute(
+                """UPDATE invoice_items SET discount_amount=printf('%.2f',
+                   CAST(gross_amount AS REAL) * CAST(discount_percent AS REAL) / 100)"""
+            )
+        if "gst_percent" not in item_columns:
+            db.execute("ALTER TABLE invoice_items ADD COLUMN gst_percent TEXT NOT NULL DEFAULT '0'")
+        if "gst_amount" not in item_columns:
+            db.execute("ALTER TABLE invoice_items ADD COLUMN gst_amount TEXT NOT NULL DEFAULT '0.00'")
         if db.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
             salt, hashed = password_hash("12345")
             db.execute(
@@ -296,6 +313,7 @@ def invoice_payload(data: dict, db: sqlite3.Connection) -> tuple[dict, list[dict
     clean_items = []
     subtotal = Decimal("0.00")
     total_discount = Decimal("0.00")
+    gst_total = Decimal("0.00")
     for index, item in enumerate(items, start=1):
         if not isinstance(item, dict):
             raise APIError(400, "Each invoice item must be an object.")
@@ -303,27 +321,34 @@ def invoice_payload(data: dict, db: sqlite3.Connection) -> tuple[dict, list[dict
         hsn = str(item.get("hsn_sac", "")).strip()[:80]
         quantity = decimal_value(item.get("quantity"), f"Item {index} quantity", minimum=Decimal("0.000001"))
         rate = decimal_value(item.get("rate"), f"Item {index} rate", minimum=Decimal("0"))
-        discount_percent = decimal_value(
-            item.get("discount_percent", "0"), f"Item {index} discount", minimum=Decimal("0"), maximum=Decimal("100")
-        )
+        discount = decimal_value(item.get("discount_amount", "0"), f"Item {index} discount",
+                                 minimum=Decimal("0"))
         gross = money(quantity * rate)
-        discount = money(gross * discount_percent / Decimal("100"))
+        discount = money(discount)
+        if discount > gross:
+            raise APIError(400, f"Item {index} discount cannot exceed its amount.")
         net = money(gross - discount)
+        gst = money(net * Decimal("18") / Decimal("100"))
         subtotal += net
         total_discount += discount
+        gst_total += gst
         clean_items.append({
             "line_number": index,
             "description": description,
             "hsn_sac": hsn,
             "quantity": str(quantity.normalize()),
             "rate": f"{money(rate):.2f}",
-            "discount_percent": str(discount_percent.normalize()),
-            "gross_amount": f"{gross:.2f}",
+            "discount_percent": "0",
             "discount_amount": f"{discount:.2f}",
+            "gst_percent": "18",
+            "gst_amount": f"{gst:.2f}",
+            "gross_amount": f"{gross:.2f}",
             "net_amount": f"{net:.2f}",
         })
     subtotal = money(subtotal)
     total_discount = money(total_discount)
+    gst_total = money(gst_total)
+    grand_total = money(subtotal + gst_total)
     return ({
         "customer_id": customer["id"] if customer else None,
         "customer_name": customer_name,
@@ -334,8 +359,9 @@ def invoice_payload(data: dict, db: sqlite3.Connection) -> tuple[dict, list[dict
         "payment_terms": terms,
         "subtotal": f"{subtotal:.2f}",
         "discount_total": f"{total_discount:.2f}",
-        "grand_total": f"{subtotal:.2f}",
-        "amount_words": amount_in_words(subtotal),
+        "gst_total": f"{gst_total:.2f}",
+        "grand_total": f"{grand_total:.2f}",
+        "amount_words": amount_in_words(grand_total),
         "notes": notes,
     }, clean_items)
 
@@ -657,20 +683,22 @@ class BillingHandler(BaseHTTPRequestHandler):
                 cur = self.db.execute(
                     """INSERT INTO invoices(invoice_no,sequence,invoice_date,customer_id,customer_name,
                        customer_address,customer_phone,customer_email,payment_terms,subtotal,discount_total,
-                       grand_total,amount_words,notes,status,created_at)
-                       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'Issued',?)""",
+                       gst_total,grand_total,amount_words,notes,status,created_at)
+                       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'Issued',?)""",
                     (invoice_no, settings["next_sequence"], payload["invoice_date"], payload["customer_id"],
                      payload["customer_name"], payload["customer_address"], payload["customer_phone"],
                      payload["customer_email"], payload["payment_terms"], payload["subtotal"],
-                     payload["discount_total"], payload["grand_total"], payload["amount_words"], payload["notes"], stamp),
+                     payload["discount_total"], payload["gst_total"], payload["grand_total"],
+                     payload["amount_words"], payload["notes"], stamp),
                 )
                 invoice_id = cur.lastrowid
                 self.db.executemany(
                     """INSERT INTO invoice_items(invoice_id,line_number,description,hsn_sac,quantity,rate,
-                       discount_percent,gross_amount,discount_amount,net_amount) VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                       discount_percent,discount_amount,gst_percent,gst_amount,gross_amount,net_amount)
+                       VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
                     [(invoice_id, item["line_number"], item["description"], item["hsn_sac"], item["quantity"],
-                      item["rate"], item["discount_percent"], item["gross_amount"], item["discount_amount"],
-                      item["net_amount"]) for item in items],
+                      item["rate"], item["discount_percent"], item["discount_amount"], item["gst_percent"],
+                      item["gst_amount"], item["gross_amount"], item["net_amount"]) for item in items],
                 )
                 self.db.execute("UPDATE settings SET next_sequence=next_sequence+1 WHERE id=1")
                 self.db.execute(

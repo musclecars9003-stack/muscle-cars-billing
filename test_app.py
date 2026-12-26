@@ -68,19 +68,22 @@ class BillingIntegrationTests(unittest.TestCase):
             db.close()
 
     def test_amount_words_and_decimal_safe_invoice_math(self):
-        self.assertEqual(server.amount_in_words(Decimal("6300.00")), "Rupees Six Thousand Three Hundred Only")
+        self.assertEqual(server.amount_in_words(Decimal("7434.00")), "Rupees Seven Thousand Four Hundred Thirty Four Only")
         self.assertEqual(server.amount_in_words(Decimal("42.05")), "Rupees Forty Two and Five Paise Only")
         created = self.request("/api/invoices", {
             "customer_name": "Test Customer",
             "customer_address": "Salem",
             "invoice_date": "2026-12-25",
-            "items": [{"description": "Product A", "quantity": "2", "rate": "3500", "discount_percent": "10"}],
+            "items": [{"description": "Product A", "quantity": "2", "rate": "3500", "discount_amount": "700"}],
         }, method="POST", expected=201)
         self.assertEqual(created["invoice_no"], "MCA001")
         self.assertEqual(created["subtotal"], "6300.00")
         self.assertEqual(created["discount_total"], "700.00")
-        self.assertEqual(created["grand_total"], "6300.00")
-        self.assertEqual(created["amount_words"], "Rupees Six Thousand Three Hundred Only")
+        self.assertEqual(created["gst_total"], "1134.00")
+        self.assertEqual(created["grand_total"], "7434.00")
+        self.assertEqual(created["amount_words"], "Rupees Seven Thousand Four Hundred Thirty Four Only")
+        self.assertEqual(created["items"][0]["gst_percent"], "18")
+        self.assertEqual(created["items"][0]["gst_amount"], "1134.00")
         self.assertEqual(len(created["items"]), 1)
 
     def test_invalid_invoice_does_not_consume_number(self):
@@ -91,9 +94,16 @@ class BillingIntegrationTests(unittest.TestCase):
         created = self.request("/api/invoices", {
             "customer_name": "Test Customer", "customer_address": "Salem",
             "invoice_date": "2026-12-25",
-            "items": [{"description": "Part", "quantity": "1", "rate": "10", "discount_percent": "0"}],
+            "items": [{"description": "Part", "quantity": "1", "rate": "10", "discount_amount": "0"}],
         }, method="POST", expected=201)
         self.assertEqual(created["invoice_no"], "MCA001")
+
+    def test_discount_amount_cannot_exceed_item_amount(self):
+        self.request("/api/invoices", {
+            "customer_name": "Test Customer", "customer_address": "Salem",
+            "invoice_date": "2026-12-25",
+            "items": [{"description": "Part", "quantity": "2", "rate": "100", "discount_amount": "201"}],
+        }, method="POST", expected=400)
 
     def test_concurrent_invoice_issues_receive_unique_sequential_numbers(self):
         cookie = next(item.value for item in self.cookies if item.name == "billing_session")
@@ -104,7 +114,7 @@ class BillingIntegrationTests(unittest.TestCase):
                 "customer_name": f"Concurrent Customer {index}",
                 "customer_address": "Salem",
                 "invoice_date": "2026-12-25",
-                "items": [{"description": "Part", "quantity": "1", "rate": "10", "discount_percent": "0"}],
+                "items": [{"description": "Part", "quantity": "1", "rate": "10", "discount_amount": "0"}],
             }
             request = urllib.request.Request(
                 self.base + "/api/invoices",
@@ -125,7 +135,7 @@ class BillingIntegrationTests(unittest.TestCase):
         invoice = self.request("/api/invoices", {
             "customer_name": "History Customer", "customer_address": "Salem",
             "invoice_date": "2026-12-25",
-            "items": [{"description": "Part", "quantity": "1", "rate": "100", "discount_percent": "0"}],
+            "items": [{"description": "Part", "quantity": "1", "rate": "100", "discount_amount": "0"}],
         }, method="POST", expected=201)
         rows = self.request("/api/invoices?search=History")
         self.assertEqual(rows[0]["id"], invoice["id"])
