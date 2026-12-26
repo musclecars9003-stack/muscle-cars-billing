@@ -538,6 +538,8 @@ class BillingHandler(BaseHTTPRequestHandler):
             self.invoices(data)
         elif path == "/api/invoices" and method == "POST":
             self.create_invoice(data)
+        elif path == "/api/export" and method == "GET":
+            self.export_data(data)
         elif path.startswith("/api/invoices/"):
             self.invoice_action(method, path, data)
         elif path == "/api/settings":
@@ -778,29 +780,105 @@ class BillingHandler(BaseHTTPRequestHandler):
     def reset_data(self, data: dict, user: sqlite3.Row) -> None:
         if user["role"] != "admin":
             raise APIError(403, "Only an administrator can reset application data.")
-        if data.get("confirm") != "RESET ALL DATA":
-            raise APIError(400, "Type RESET ALL DATA to confirm this action.")
+        admin_password = data.get("admin_password", "")
+        password_row = self.db.execute("SELECT * FROM users WHERE id=?", (user["id"],)).fetchone()
+        if not isinstance(admin_password, str) or not verify_password(
+            admin_password, password_row["password_salt"], password_row["password_hash"]
+        ):
+            raise APIError(401, "Administrator password is incorrect.")
+        scope, start, end = self.date_scope(data)
+        if data.get("confirm") != "DELETE SELECTED DATA":
+            raise APIError(400, "Deletion confirmation is required.")
         with DB_LOCK:
             self.db.execute("BEGIN IMMEDIATE")
             try:
-                self.db.execute("DELETE FROM invoice_activity")
-                self.db.execute("DELETE FROM invoice_items")
-                self.db.execute("DELETE FROM invoices")
-                self.db.execute("DELETE FROM customers")
-                self.db.execute("DELETE FROM products")
-                self.db.execute(
-                    """UPDATE settings SET business_name=?,address=?,tagline=?,prefix=?,next_sequence=?,
-                       payment_terms=?,account_number=?,ifsc=?,qr_data=? WHERE id=1""",
-                    tuple(DEFAULT_SETTINGS[key] for key in (
-                        "business_name", "address", "tagline", "prefix", "next_sequence",
-                        "payment_terms", "account_number", "ifsc", "qr_data"
-                    )),
-                )
+                if scope == "all":
+                    deleted = self.db.execute("SELECT COUNT(*) FROM invoices").fetchone()[0]
+                    self.db.execute("DELETE FROM invoice_activity")
+                    self.db.execute("DELETE FROM invoice_items")
+                    self.db.execute("DELETE FROM invoices")
+                    self.db.execute("DELETE FROM customers")
+                    self.db.execute("DELETE FROM products")
+                    self.db.execute(
+                        """UPDATE settings SET business_name=?,address=?,tagline=?,prefix=?,next_sequence=?,
+                           payment_terms=?,account_number=?,ifsc=?,qr_data=? WHERE id=1""",
+                        tuple(DEFAULT_SETTINGS[key] for key in (
+                            "business_name", "address", "tagline", "prefix", "next_sequence",
+                            "payment_terms", "account_number", "ifsc", "qr_data"
+                        )),
+                    )
+                else:
+                    deleted = self.db.execute(
+                        "SELECT COUNT(*) FROM invoices WHERE invoice_date BETWEEN ? AND ?", (start, end)
+                    ).fetchone()[0]
+                    self.db.execute(
+                        "DELETE FROM invoices WHERE invoice_date BETWEEN ? AND ?", (start, end)
+                    )
                 self.db.execute("COMMIT")
             except Exception:
                 self.db.execute("ROLLBACK")
                 raise
-        self.send_json(200, {"ok": True, "message": "All invoice, customer, product and business settings data was reset. The admin account remains."})
+        message = ("All invoices, customers, products and business settings were cleared. The administrator account remains."
+                   if scope == "all" else f"{deleted} invoices in the selected date range were deleted.")
+        self.send_json(200, {"ok": True, "deleted_invoices": deleted, "message": message})
+
+    @staticmethod
+    def date_scope(query: dict) -> tuple[str, str, str]:
+        def value(key: str, default: str = "") -> str:
+            result = query.get(key, default)
+            return result[0] if isinstance(result, list) and result else result
+
+        scope = value("scope", "all")
+        if scope == "all":
+            return scope, "", ""
+        if scope != "range":
+            raise APIError(400, "Choose all data or an invoice date range.")
+        start = value("from")
+        end = value("to")
+        try:
+            if date.fromisoformat(start).isoformat() != start or date.fromisoformat(end).isoformat() != end:
+                raise ValueError
+        except (TypeError, ValueError):
+            raise APIError(400, "Enter a valid start and end date.")
+        if start > end:
+            raise APIError(400, "The start date must be on or before the end date.")
+        return scope, start, end
+
+    def export_data(self, query: dict) -> None:
+        scope, start, end = self.date_scope(query)
+        clauses = []
+        params: list[str] = []
+        if scope == "range":
+            clauses.append("invoice_date BETWEEN ? AND ?")
+            params.extend((start, end))
+        where = " WHERE " + " AND ".join(clauses) if clauses else ""
+        invoices = self.db.execute("SELECT * FROM invoices" + where + " ORDER BY invoice_date,id", params).fetchall()
+        invoice_rows = []
+        item_rows = []
+        activity_rows = []
+        for invoice in invoices:
+            record = record_to_dict(invoice)
+            items = self.db.execute(
+                "SELECT line_number,description,hsn_sac,quantity,rate,gross_amount,discount_amount,"
+                "gst_percent,gst_amount,net_amount FROM invoice_items WHERE invoice_id=? ORDER BY line_number",
+                (invoice["id"],),
+            ).fetchall()
+            activity = self.db.execute(
+                "SELECT event_type,event_time,metadata FROM invoice_activity WHERE invoice_id=? ORDER BY id",
+                (invoice["id"],),
+            ).fetchall()
+            invoice_rows.append(record)
+            item_rows.extend({"invoice_no": invoice["invoice_no"], **record_to_dict(item)} for item in items)
+            activity_rows.extend({"invoice_no": invoice["invoice_no"], **record_to_dict(event)} for event in activity)
+        customers = [record_to_dict(row) for row in self.db.execute("SELECT * FROM customers ORDER BY id")]
+        products = [record_to_dict(row) for row in self.db.execute("SELECT * FROM products ORDER BY id")]
+        settings_row = self.db.execute("SELECT * FROM settings WHERE id=1").fetchone()
+        settings = record_to_dict(settings_row) if settings_row else {}
+        self.send_json(200, {
+            "scope": scope, "from": start, "to": end,
+            "invoices": invoice_rows, "items": item_rows, "activity": activity_rows,
+            "customers": customers, "products": products, "settings": settings,
+        })
 
     def change_password(self, data: dict, user: sqlite3.Row) -> None:
         current = data.get("current_password", "")

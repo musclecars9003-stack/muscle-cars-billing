@@ -38,7 +38,9 @@ class BillingIntegrationTests(unittest.TestCase):
         self.csrf = ""
         self.request("/api/login", {"username": "admin", "password": "12345"})
         self.csrf = self.request("/api/session")["csrf_token"]
-        self.request("/api/reset", {"confirm": "RESET ALL DATA"})
+        self.request("/api/reset", {
+            "scope": "all", "admin_password": "12345", "confirm": "DELETE SELECTED DATA",
+        })
 
     def request(self, path, body=None, method=None, expected=200):
         data = None if body is None else json.dumps(body).encode()
@@ -134,16 +136,48 @@ class BillingIntegrationTests(unittest.TestCase):
         self.assertEqual(numbers, [f"MCA{number:03d}" for number in range(1, 7)])
 
     def test_invoice_history_is_searchable_and_reset_clears_records(self):
-        invoice = self.request("/api/invoices", {
+        first = self.request("/api/invoices", {
             "customer_name": "History Customer", "customer_address": "Salem",
-            "invoice_date": "2026-12-25",
+            "invoice_date": "2026-12-24",
             "items": [{"description": "Part", "quantity": "1", "rate": "100", "discount_amount": "0"}],
         }, method="POST", expected=201)
+        second = self.request("/api/invoices", {
+            "customer_name": "History Customer", "customer_address": "Salem",
+            "invoice_date": "2026-12-25",
+            "items": [{"description": "Part", "quantity": "1", "rate": "200", "discount_amount": "0"}],
+        }, method="POST", expected=201)
         rows = self.request("/api/invoices?search=History")
-        self.assertEqual(rows[0]["id"], invoice["id"])
-        self.request("/api/reset", {"confirm": "wrong"}, expected=400)
-        self.request("/api/reset", {"confirm": "RESET ALL DATA"})
+        self.assertEqual({row["id"] for row in rows}, {first["id"], second["id"]})
+        self.request("/api/customers", {"name": "Transfer Customer", "address": "Salem"}, method="POST")
+        self.request("/api/products", {"description": "Transfer Part", "default_rate": "20"}, method="POST")
+        exported = self.request("/api/export?scope=range&from=2026-12-25&to=2026-12-25")
+        self.assertEqual([row["invoice_no"] for row in exported["invoices"]], ["MCA002"])
+        self.assertEqual(len(exported["items"]), 1)
+        self.assertEqual(exported["customers"][0]["name"], "Transfer Customer")
+        self.assertEqual(exported["products"][0]["description"], "Transfer Part")
+        self.assertEqual(exported["settings"]["prefix"], "MCA")
+        self.request("/api/export?scope=range&from=2026-12-26&to=2026-12-25", expected=400)
+        self.request("/api/reset", {
+            "scope": "range", "from": "2026-12-25", "to": "2026-12-25",
+            "admin_password": "wrong", "confirm": "DELETE SELECTED DATA",
+        }, expected=401)
+        self.request("/api/reset", {
+            "scope": "range", "from": "2026-12-25", "to": "2026-12-25",
+            "admin_password": "12345", "confirm": "wrong",
+        }, expected=400)
+        deleted = self.request("/api/reset", {
+            "scope": "range", "from": "2026-12-25", "to": "2026-12-25",
+            "admin_password": "12345", "confirm": "DELETE SELECTED DATA",
+        })
+        self.assertEqual(deleted["deleted_invoices"], 1)
+        self.assertEqual([row["id"] for row in self.request("/api/invoices")], [first["id"]])
+        self.assertEqual(self.request("/api/settings")["next_sequence"], 3)
+        self.request("/api/reset", {
+            "scope": "all", "admin_password": "12345", "confirm": "DELETE SELECTED DATA",
+        })
         self.assertEqual(self.request("/api/invoices"), [])
+        self.assertEqual(self.request("/api/customers"), [])
+        self.assertEqual(self.request("/api/products"), [])
         self.assertEqual(self.request("/api/settings")["next_sequence"], 1)
 
     def test_customer_input_validation(self):

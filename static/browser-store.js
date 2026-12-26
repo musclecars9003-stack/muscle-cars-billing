@@ -107,6 +107,16 @@
     };
     return `Rupees ${words(rupees)}${paise ? ` and ${words(paise)} Paise` : ""} Only`;
   };
+  const dataScope = ({ scope = "all", from = "", to = "" }) => {
+    if (scope === "all") return { scope, from: "", to: "" };
+    if (scope !== "range") return { error: "Choose all data or an invoice date range." };
+    const validDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+      !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) &&
+      new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
+    if (!validDate(from) || !validDate(to)) return { error: "Enter a valid start and end date." };
+    if (from > to) return { error: "The start date must be on or before the end date." };
+    return { scope, from, to };
+  };
   const validInvoice = body => {
     if (!String(body.customer_name || "").trim()) return "Customer name is required.";
     if (!String(body.customer_address || "").trim()) return "Billing address is required.";
@@ -188,12 +198,27 @@
     }
     if (path === "/api/reset" && method === "POST") {
       const body = await readBody(request);
-      if (body.confirm !== "RESET ALL DATA") return errorResponse("Type RESET ALL DATA to confirm this action.");
-      const password = state.password;
-      state = emptyData();
-      state.password = password;
+      if (body.admin_password !== state.password) return errorResponse("Administrator password is incorrect.", 401);
+      if (body.confirm !== "DELETE SELECTED DATA") return errorResponse("Deletion confirmation is required.");
+      const { scope, from, to, error } = dataScope(body);
+      if (error) return errorResponse(error);
+      let deleted;
+      if (scope === "all") {
+        deleted = state.invoices.length;
+        const password = state.password;
+        state = emptyData();
+        state.password = password;
+      } else {
+        const before = state.invoices.length;
+        state.invoices = state.invoices.filter(invoice =>
+          invoice.invoice_date < from || invoice.invoice_date > to);
+        deleted = before - state.invoices.length;
+      }
       persist();
-      return jsonResponse({ ok: true, message: "All invoice, customer, product and business settings data was reset. The admin account remains." });
+      return jsonResponse({ ok: true, deleted_invoices: deleted,
+        message: scope === "all"
+          ? "All invoices, customers, products and business settings were cleared. The administrator account remains."
+          : `${deleted} invoices in the selected date range were deleted.` });
     }
     if (path === "/api/customers" && method === "GET") return jsonResponse(clone(state.customers));
     if (path === "/api/customers" && method === "POST") {
@@ -228,6 +253,28 @@
         (!search || invoice.invoice_no.toLowerCase().includes(search) || invoice.customer_name.toLowerCase().includes(search)) &&
         (!from || invoice.invoice_date >= from) && (!to || invoice.invoice_date <= to)
       ).map(({items, activity, ...row}) => row)));
+    }
+    if (path === "/api/export" && method === "GET") {
+      const { scope, from, to, error } = dataScope({
+        scope: url.searchParams.get("scope") || "all",
+        from: url.searchParams.get("from") || "",
+        to: url.searchParams.get("to") || ""
+      });
+      if (error) return errorResponse(error);
+      const invoices = state.invoices.filter(invoice => scope !== "range" ||
+        (invoice.invoice_date >= from && invoice.invoice_date <= to));
+      const invoiceRows = invoices.map(({items, activity, ...invoice}) => ({...invoice}));
+      const items = invoices.flatMap(invoice => invoice.items.map(({id, ...item}) => ({
+        invoice_no: invoice.invoice_no, ...item
+      })));
+      const activity = invoices.flatMap(invoice => (invoice.activity || []).map(event => ({
+        invoice_no: invoice.invoice_no, ...event
+      })));
+      return jsonResponse({
+        scope, from, to, invoices: invoiceRows, items, activity,
+        customers: clone(state.customers), products: clone(state.products),
+        settings: clone(state.settings)
+      });
     }
     if (path === "/api/invoices" && method === "POST") {
       const body = await readBody(request);

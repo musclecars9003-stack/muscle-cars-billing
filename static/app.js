@@ -222,6 +222,18 @@ function renderDashboard() {
   const data = state.dashboard || { invoice_count: 0, sales: "0.00", customer_count: 0, recent: [] };
   pageContent().innerHTML = `<div class="page-heading"><div><h1>Dashboard</h1><p>Overview of your billing activity</p></div>
     <div class="dashboard-actions">${storageGaugeMarkup()}<button class="btn" id="quick-new">＋ New Bill</button></div></div>
+    <section class="panel data-tools-panel"><div class="panel-title">Export or Clear Data</div>
+      <p class="muted">Export an Excel-compatible workbook for transfer. Date ranges apply to invoices; customer, product, and business settings are included in every export.</p>
+      <div class="data-tools-controls">
+        <div class="field"><label for="data-scope">Data selection</label>
+          <select id="data-scope"><option value="all">All data</option><option value="range">Invoices in date range</option></select></div>
+        <div class="field"><label for="data-from">From</label><input id="data-from" type="date" disabled></div>
+        <div class="field"><label for="data-to">To</label><input id="data-to" type="date" disabled></div>
+        <div class="data-tool-buttons"><button class="btn outline" id="export-data">Export Spreadsheet</button>
+          <button class="btn danger" id="clear-data">Clear Selected Data</button></div>
+      </div>
+      <small class="muted">Clearing a date range deletes only matching invoices. Clearing all data also removes customers, products, and business settings, then resets invoice numbering. Both delete options require the admin password and a second confirmation.</small>
+    </section>
     <div class="warning-box" style="margin-bottom:16px"><strong>Free browser-only hosting:</strong>
       invoices stay in this browser and do not sync to your other devices. The login is not private or secure.
       Do not store sensitive customer data. Download a backup from Settings regularly and print invoices you need to keep.</div>
@@ -235,6 +247,16 @@ function renderDashboard() {
       ${invoiceTable(data.recent || [], true)}</section>`;
   pageContent().querySelector("#quick-new").onclick = beginNewBill;
   pageContent().querySelector("#all-invoices").onclick = () => navigate("invoices");
+  const dataTools = pageContent().querySelector(".data-tools-panel");
+  dataTools.querySelector("#data-scope").addEventListener("change", event => {
+    const ranged = event.target.value === "range";
+    dataTools.querySelector("#data-from").disabled = !ranged;
+    dataTools.querySelector("#data-to").disabled = !ranged;
+    dataTools.querySelector("#data-from").required = ranged;
+    dataTools.querySelector("#data-to").required = ranged;
+  });
+  dataTools.querySelector("#export-data").onclick = () => exportSelectedData(selectedDataScope(dataTools));
+  dataTools.querySelector("#clear-data").onclick = () => deleteSelectedData(selectedDataScope(dataTools));
   bindInvoiceOpen();
 }
 
@@ -242,6 +264,124 @@ window.addEventListener("mca-storage-change", () => {
   const gauge = pageContent()?.querySelector(".storage-gauge");
   if (gauge) gauge.outerHTML = storageGaugeMarkup();
 });
+
+function requestAdminPassword() {
+  const dialog = document.createElement("dialog");
+  dialog.className = "password-dialog";
+  dialog.innerHTML = `<form><h2>Administrator password</h2>
+    <p>Enter your administrator password to continue with data deletion.</p>
+    <div class="field"><label for="delete-admin-password">Password</label>
+      <input id="delete-admin-password" type="password" autocomplete="current-password" required></div>
+    <div class="dialog-actions"><button class="btn outline" type="button" data-cancel>Cancel</button>
+      <button class="btn danger" type="submit">Continue</button></div></form>`;
+  document.body.append(dialog);
+  return new Promise(resolve => {
+    let password = null;
+    dialog.querySelector("form").addEventListener("submit", event => {
+      event.preventDefault();
+      const input = dialog.querySelector("#delete-admin-password");
+      if (!input.reportValidity()) return;
+      password = input.value;
+      dialog.close("continue");
+    });
+    dialog.querySelector("[data-cancel]").addEventListener("click", () => dialog.close("cancel"));
+    dialog.addEventListener("cancel", event => { event.preventDefault(); dialog.close("cancel"); });
+    dialog.addEventListener("close", () => {
+      dialog.remove();
+      resolve(dialog.returnValue === "continue" ? password : null);
+    }, { once: true });
+    dialog.showModal();
+    dialog.querySelector("#delete-admin-password").focus();
+  });
+}
+
+function selectedDataScope(form) {
+  const scope = form.querySelector("#data-scope").value;
+  return {
+    scope,
+    from: scope === "range" ? form.querySelector("#data-from").value : "",
+    to: scope === "range" ? form.querySelector("#data-to").value : ""
+  };
+}
+
+function validateDataScope(selection) {
+  if (selection.scope === "all") return "";
+  if (!selection.from || !selection.to) return "Choose both a start and end date.";
+  if (selection.from > selection.to) return "The start date must be on or before the end date.";
+  return "";
+}
+
+async function exportSelectedData(selection) {
+  const error = validateDataScope(selection);
+  if (error) { showToast(error, "error"); return; }
+  const params = new URLSearchParams(selection);
+  try {
+    const data = await api(`/api/export?${params}`);
+    downloadSpreadsheet(data);
+    showToast(`Exported ${data.invoices.length} invoices and related data.`);
+  } catch (error) { showToast(error.message, "error"); }
+}
+
+async function deleteSelectedData(selection) {
+  const error = validateDataScope(selection);
+  if (error) { showToast(error, "error"); return; }
+  const password = await requestAdminPassword();
+  if (password === null) return;
+  const rangeLabel = selection.scope === "all"
+    ? "ALL invoices, customers, products, and business settings"
+    : `invoices dated ${selection.from} through ${selection.to}`;
+  if (!window.confirm(`Permanently delete ${rangeLabel}? This cannot be undone.`)) return;
+  try {
+    const result = await api("/api/reset", {
+      method: "POST",
+      body: JSON.stringify({ ...selection, admin_password: password, confirm: "DELETE SELECTED DATA" })
+    });
+    showToast(result.message);
+    await loadWorkspace();
+  } catch (error) { showToast(error.message, "error"); }
+}
+
+function xmlEscape(value) {
+  return String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&apos;")
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, "");
+}
+
+function downloadSpreadsheet(data) {
+  const columns = {
+    Invoices: ["id","invoice_no","sequence","invoice_date","customer_name","customer_phone","customer_email","customer_address","payment_terms","subtotal","discount_total","gst_total","grand_total","amount_words","notes","status","created_at"],
+    Items: ["invoice_no","line_number","description","hsn_sac","quantity","rate","gross_amount","discount_amount","gst_percent","gst_amount","net_amount"],
+    Customers: ["id","name","address","phone","email","created_at","updated_at"],
+    Products: ["id","description","hsn_sac","default_rate","created_at","updated_at"],
+    Activity: ["invoice_no","event_type","event_time","metadata"]
+  };
+  const sheets = [
+    ["Invoices", data.invoices],
+    ["Items", data.items],
+    ["Customers", data.customers],
+    ["Products", data.products],
+    ["Settings", Object.entries(data.settings || {}).map(([key, value]) => ({
+      setting: key, value: key === "qr_data" && value ? "[QR image omitted; transfer separately]" : value
+    }))],
+    ["Activity", data.activity]
+  ];
+  const worksheet = ([name, rows]) => {
+    const keys = columns[name] || ["setting","value"];
+    const allRows = [keys, ...rows.map(row => keys.map(key => row[key] ?? ""))];
+    const rowXml = allRows.map(row => `<Row>${row.map(value =>
+      `<Cell><Data ss:Type="String">${xmlEscape(value)}</Data></Cell>`).join("")}</Row>`).join("");
+    return `<Worksheet ss:Name="${name}"><Table>${rowXml}</Table></Worksheet>`;
+  };
+  const workbook = `<?xml version="1.0" encoding="UTF-8"?>
+    <?mso-application progid="Excel.Sheet"?>
+    <Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
+      xmlns:o="urn:schemas-microsoft-com:office:office"
+      xmlns:x="urn:schemas-microsoft-com:office:excel"
+      xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"
+      xmlns:html="http://www.w3.org/TR/REC-html40">${sheets.map(worksheet).join("")}</Workbook>`;
+  const suffix = data.scope === "range" ? `${data.from}-to-${data.to}` : "all-data";
+  downloadBlob(`\uFEFF${workbook}`, `muscle-cars-billing-${suffix}.xml`, "application/vnd.ms-excel;charset=utf-8");
+}
 
 function invoiceTable(rows, compact = false) {
   if (!rows.length) return `<div class="empty">No invoices yet. Start by creating your first bill.</div>`;
@@ -720,11 +860,8 @@ function renderSettings() {
         <div><button class="btn navy" type="submit">Update Password</button></div>
       </form></section>
     <section class="panel danger-zone settings-section"><h2 class="panel-title">Reset All App Data</h2>
-      <div class="warning-box">This permanently removes all saved invoices, customers and products; resets the invoice number to ${esc(settings.prefix)}001; and restores the default business settings. The administrator account and current login remain. This action cannot be undone.</div>
-      <div class="form-grid two" style="margin-top:15px">
-        <div class="field"><label for="reset-confirm">Type <strong>RESET ALL DATA</strong> to confirm</label><input id="reset-confirm" autocomplete="off"></div>
-        <div style="align-self:end"><button class="btn danger" id="reset-data">Reset All Data</button></div>
-      </div></section>`;
+      <div class="warning-box">This permanently removes all invoices, customers and products; resets invoice numbering; and restores default business settings. The administrator account remains. Admin password and confirmation are required.</div>
+      <div style="margin-top:15px"><button class="btn danger" id="reset-data">Reset All Data</button></div></section>`;
   if (window.mcaDownloadBackup) {
     const backupPanel = document.createElement("section");
     backupPanel.className = "panel settings-section";
@@ -763,19 +900,7 @@ function renderSettings() {
       showToast(result.message);
     } catch (error) { showToast(error.message, "error"); }
   });
-  pageContent().querySelector("#reset-data").onclick = async () => {
-    const phrase = pageContent().querySelector("#reset-confirm").value;
-    if (phrase !== "RESET ALL DATA") { showToast("Type RESET ALL DATA exactly to confirm.", "error"); return; }
-    try {
-      const result = await api("/api/reset", { method: "POST", body: JSON.stringify({ confirm: phrase }) });
-      state.billItems = [];
-      await loadWorkspace();
-      state.page = "settings";
-      renderShell();
-      renderSettings();
-      showToast(result.message);
-    } catch (error) { showToast(error.message, "error"); }
-  };
+  pageContent().querySelector("#reset-data").onclick = () => deleteSelectedData({ scope: "all", from: "", to: "" });
   const removeQr = pageContent().querySelector("#remove-qr");
   if (removeQr) removeQr.onclick = () => {
     settings.qr_data = "";

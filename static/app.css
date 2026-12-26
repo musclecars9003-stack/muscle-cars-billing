@@ -132,6 +132,20 @@ button { cursor: pointer; }
 .storage-gauge-copy b, .storage-gauge-value { color:var(--gauge-color); font-size:15px; font-weight:850; }
 .storage-gauge-copy small, .storage-gauge-label { margin-top:3px; color:#475569; font-size:9px; font-weight:700; white-space:nowrap; }
 .storage-gauge-detail { margin-left:auto; color:#64748b; font-size:9px; white-space:nowrap; }
+.data-tools-panel { margin-bottom:16px; }
+.data-tools-panel > .muted { margin:0 0 12px; font-size:12px; }
+.data-tools-controls { display:grid; grid-template-columns:minmax(155px,1fr) minmax(140px,1fr) minmax(140px,1fr) auto; align-items:end; gap:12px; margin-bottom:10px; }
+.data-tools-controls .field { gap:5px; }
+.data-tools-controls .field input, .data-tools-controls .field select { padding:9px 10px; }
+.data-tools-controls .field input:disabled { background:#f1f5f9; color:#94a3b8; }
+.data-tool-buttons { display:flex; flex-wrap:wrap; gap:8px; }
+.data-tools-panel > small { display:block; line-height:1.5; }
+.password-dialog { width:min(440px,calc(100vw - 32px)); padding:0; border:1px solid #c9d8e9; border-radius:14px; color:var(--text); box-shadow:0 24px 70px #00132f77; }
+.password-dialog::backdrop { background:#041b3a99; backdrop-filter:blur(2px); }
+.password-dialog form { display:grid; gap:14px; padding:22px; }
+.password-dialog h2 { margin:0; color:var(--navy); font-size:20px; }
+.password-dialog p { margin:0; color:var(--muted); font-size:13px; line-height:1.5; }
+.password-dialog .dialog-actions { display:flex; justify-content:flex-end; gap:9px; }
 .cards { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:15px; margin-bottom:19px; }
 .stat-card, .panel, .invoice-editor, .preview-panel {
   background:white; border:1px solid #d3e1ef; border-radius:13px; box-shadow:0 5px 18px #09284c0d;
@@ -273,6 +287,8 @@ tbody tr:hover { background:#f3f8fd; }
   .page-heading > div:first-child { width:100%; }
   .page-heading > .dashboard-actions { width:100%; justify-content:flex-end; }
   .storage-gauge { min-width:148px; }
+  .data-tools-controls { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .data-tool-buttons { grid-column:1/-1; }
   .page-heading > .toolbar { width:100%; gap:6px; }
   .page-heading > .toolbar .btn { flex:1 1 43%; font-size:12px; padding:8px; }
   .cards { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
