@@ -2,12 +2,12 @@ const root = document.querySelector("#app");
 const toast = document.querySelector("#toast");
 const state = {
   user: null, csrf: "", page: "dashboard", settings: null, customers: [], products: [],
-  invoices: [], invoice: null, dashboard: null, search: "", billCustomerId: "",
+  invoices: [], invoice: null, dashboard: null, search: "",
   billItems: [], toastTimer: null
 };
 const navItems = [
   ["dashboard", "Dashboard"], ["new", "New Bill"], ["invoices", "Invoices"],
-  ["customers", "Customers"], ["products", "Products"], ["reports", "Reports"],
+  ["products", "Products"], ["reports", "Reports"],
   ["settings", "Settings"]
 ];
 const today = () => {
@@ -222,16 +222,9 @@ function invoiceTable(rows, compact = false) {
 function beginNewBill() {
   state.page = "new";
   state.invoice = null;
-  state.billCustomerId = "";
   state.billItems = [blankItem()];
   renderShell();
   renderNewBill();
-}
-
-function customerOptions(selected = "") {
-  return `<option value="">Select Customer</option>${state.customers.map(customer =>
-    `<option value="${customer.id}" ${String(selected) === String(customer.id) ? "selected" : ""}>${esc(customer.name)}</option>`
-  ).join("")}`;
 }
 
 function previewMarkup(invoice = null) {
@@ -240,6 +233,7 @@ function previewMarkup(invoice = null) {
   const dateValue = invoice?.invoice_date || pageContent()?.querySelector("#invoice-date")?.value || today();
   const name = invoice?.customer_name || pageContent()?.querySelector("#customer-name")?.value || "";
   const address = invoice?.customer_address || pageContent()?.querySelector("#customer-address")?.value || "";
+  const phone = invoice?.customer_phone || pageContent()?.querySelector("#customer-phone")?.value || "";
   const terms = invoice?.payment_terms ?? pageContent()?.querySelector("#payment-terms")?.value ?? settings.payment_terms ?? "";
   const lines = invoice?.items || state.billItems.map((item, index) => ({
     line_number: index + 1, description: item.description, hsn_sac: item.hsn_sac,
@@ -259,7 +253,8 @@ function previewMarkup(invoice = null) {
       <h2>${esc(settings.business_name || "MUSCLE CARS ACCESSORIES")}</h2>
       <div class="business-address">${esc(settings.address || "")}</div><h3>SALES INVOICE</h3></header>
     <section class="billto-grid"><div><strong class="billto-label">BILL TO</strong>
-      <p><b>Customer / Party Name:</b> &nbsp;${esc(name)}</p><p><b>Address:</b> &nbsp;${esc(address)}</p></div>
+      <p><b>Customer Name:</b> &nbsp;${esc(name)}</p><p><b>Address:</b> &nbsp;${esc(address)}</p>
+      ${phone ? `<p><b>Phone:</b> &nbsp;${esc(phone)}</p>` : ""}</div>
       <div><p><b>Invoice No:</b> &nbsp;${esc(number)}</p><p><b>Date:</b> &nbsp;${shortDate(dateValue)}</p>
       <p><b>Payment Terms:</b> &nbsp;${esc(terms)}</p></div></section>
     <table class="paper-table"><thead><tr><th>S.No</th><th>Description</th><th>HSN / SAC</th><th>Qty</th><th>Rate</th><th>Discount</th><th>GST (18%)</th><th>Amount</th></tr></thead>
@@ -315,10 +310,11 @@ function renderNewBill() {
       <div class="section-head">▤ &nbsp; Invoice Details</div>
       <div class="editor-inner">
         <div class="form-grid two">
-          <div class="field"><label for="bill-customer">Customer / Party Name <span class="required">*</span></label>
-            <select id="bill-customer">${customerOptions(state.billCustomerId)}</select></div>
-          <div class="field"><label for="invoice-date">Date <span class="required">*</span></label><input id="invoice-date" type="date" value="${today()}" required></div>
           <div class="field"><label for="customer-name">Customer Name <span class="required">*</span></label><input id="customer-name" placeholder="Enter customer name" value=""></div>
+          <div class="field"><label for="customer-phone">Customer Phone / WhatsApp</label>
+            <input id="customer-phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="24" placeholder="e.g. 9876543210" value="">
+            <small class="muted">WhatsApp opens to this customer. Use WhatsApp signed in as 9003900474.</small></div>
+          <div class="field"><label for="invoice-date">Date <span class="required">*</span></label><input id="invoice-date" type="date" value="${today()}" required></div>
           <div class="field"><label for="payment-terms">Payment Terms</label><input id="payment-terms" placeholder="e.g. Due on receipt" value="${esc(settings.payment_terms || "")}"></div>
           <div class="field wide"><label for="customer-address">Address <span class="required">*</span></label><textarea id="customer-address" placeholder="Enter billing address"></textarea></div>
         </div>
@@ -342,13 +338,6 @@ function renderNewBill() {
       <div class="paper-wrap" id="paper-wrap">${previewMarkup()}</div></section></div>
     <aside class="calculation-popup" id="calculation-popup" role="dialog" aria-modal="false"
       aria-labelledby="calculation-popup-title" hidden></aside>`;
-  pageContent().querySelector("#bill-customer").addEventListener("change", event => {
-    state.billCustomerId = event.target.value;
-    const customer = state.customers.find(item => String(item.id) === event.target.value);
-    pageContent().querySelector("#customer-name").value = customer?.name || "";
-    pageContent().querySelector("#customer-address").value = customer?.address || "";
-    refreshPreview();
-  });
   pageContent().querySelector("#add-item").onclick = () => {
     state.billItems.push(blankItem());
     refreshBillEditor();
@@ -363,12 +352,11 @@ function renderNewBill() {
       refreshBillEditor();
     }
   });
-  ["customer-name", "customer-address", "invoice-date", "payment-terms", "invoice-notes"].forEach(id => {
+  ["customer-name", "customer-phone", "customer-address", "invoice-date", "payment-terms", "invoice-notes"].forEach(id => {
     pageContent().querySelector(`#${id}`).addEventListener("input", refreshPreview);
   });
   pageContent().querySelector("#clear-bill").onclick = () => {
     if (!confirm("Clear all unsaved invoice details?")) return;
-    state.billCustomerId = "";
     state.billItems = [blankItem()];
     renderNewBill();
   };
@@ -467,9 +455,9 @@ async function saveInvoice() {
   const alert = pageContent().querySelector("#bill-alert");
   alert.classList.remove("show");
   const payload = {
-    customer_id: state.billCustomerId || null,
     customer_name: pageContent().querySelector("#customer-name").value,
     customer_address: pageContent().querySelector("#customer-address").value,
+    customer_phone: pageContent().querySelector("#customer-phone").value,
     invoice_date: pageContent().querySelector("#invoice-date").value,
     payment_terms: pageContent().querySelector("#payment-terms").value,
     notes: pageContent().querySelector("#invoice-notes").value,
@@ -570,17 +558,19 @@ async function shareInvoice(channel) {
   const invoice = state.invoice;
   const customer = state.customers.find(item => item.name === invoice.customer_name);
   if (channel === "whatsapp") {
-    const phone = String(invoice.customer_phone || customer?.phone || "").replace(/\D/g, "");
-    if (!phone || phone.length < 8) {
+    let phone = String(invoice.customer_phone || customer?.phone || "").replace(/\D/g, "");
+    if (phone.length === 10) phone = `91${phone}`;
+    else if (phone.length === 11 && phone.startsWith("0")) phone = `91${phone.slice(1)}`;
+    if (phone.length < 8 || phone.length > 15) {
       showToast("Add a valid customer phone number before opening WhatsApp.", "error");
       return;
     }
-    const message = `Invoice ${invoice.invoice_no} from ${state.settings.business_name}. Total: ${money(invoice.grand_total)}. Please attach the downloaded invoice PDF.`;
+    const message = `Hello ${invoice.customer_name}, invoice ${invoice.invoice_no} from ${state.settings.business_name}. Subtotal: ${money(invoice.subtotal)}, GST (18%): ${money(invoice.gst_total)}, Grand Total: ${money(invoice.grand_total)}.`;
     const shareUrl = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
     const shareWindow = window.open(shareUrl, "_blank");
     try {
       await logActivity(invoice.id, "whatsapp_opened");
-      showToast(shareWindow ? "WhatsApp opened. Download/print the invoice PDF and attach it manually." : "Allow pop-ups to open WhatsApp. Download/print the invoice PDF and attach it manually.");
+      showToast(shareWindow ? "WhatsApp opened with the invoice details. Review and send the message, then attach the invoice PDF if needed." : "Allow pop-ups to open WhatsApp. Review and send the prepared message.");
     } catch (error) { showToast(error.message, "error"); }
   } else {
     const email = invoice.customer_email || customer?.email || "";
@@ -747,7 +737,6 @@ function renderSettings() {
     try {
       const result = await api("/api/reset", { method: "POST", body: JSON.stringify({ confirm: phrase }) });
       state.billItems = [];
-      state.billCustomerId = "";
       await loadWorkspace();
       state.page = "settings";
       renderShell();

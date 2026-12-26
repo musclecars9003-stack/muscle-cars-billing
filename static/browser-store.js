@@ -243,7 +243,7 @@
         id: state.nextInvoiceId++, invoice_no: `${state.settings.prefix}${String(sequence).padStart(3, "0")}`,
         sequence, invoice_date: body.invoice_date,
         customer_id: customer?.id || null, customer_name: body.customer_name.trim(),
-        customer_address: body.customer_address.trim(), customer_phone: customer?.phone || "",
+        customer_address: body.customer_address.trim(), customer_phone: String(body.customer_phone || "").trim() || customer?.phone || "",
         customer_email: customer?.email || "", payment_terms: String(body.payment_terms || "").trim(),
         subtotal: subtotal.toFixed(2), discount_total: totalDiscount.toFixed(2), gst_total: gstTotal.toFixed(2),
         grand_total: grandTotal.toFixed(2), amount_words: amountWords(grandTotal), notes: String(body.notes || "").trim(), status: "Issued",

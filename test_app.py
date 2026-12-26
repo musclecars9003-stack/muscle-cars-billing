@@ -73,6 +73,7 @@ class BillingIntegrationTests(unittest.TestCase):
         created = self.request("/api/invoices", {
             "customer_name": "Test Customer",
             "customer_address": "Salem",
+            "customer_phone": "+91 98765 43210",
             "invoice_date": "2026-12-25",
             "items": [{"description": "Product A", "quantity": "2", "rate": "3500", "discount_amount": "700"}],
         }, method="POST", expected=201)
@@ -81,6 +82,7 @@ class BillingIntegrationTests(unittest.TestCase):
         self.assertEqual(created["discount_total"], "700.00")
         self.assertEqual(created["gst_total"], "1134.00")
         self.assertEqual(created["grand_total"], "7434.00")
+        self.assertEqual(created["customer_phone"], "+91 98765 43210")
         self.assertEqual(created["amount_words"], "Rupees Seven Thousand Four Hundred Thirty Four Only")
         self.assertEqual(created["items"][0]["gst_percent"], "18")
         self.assertEqual(created["items"][0]["gst_amount"], "1134.00")

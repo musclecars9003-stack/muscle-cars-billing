@@ -30,10 +30,10 @@ Open `http://127.0.0.1:8000` and sign in with **admin / 12345**. Change the pass
 
 ## Features
 
-- Dashboard, customer and product registers, invoice reports and CSV export.
+- Dashboard, product register, invoice reports and CSV export.
 - Multi-item invoices, per-line rupee discounts, automatic 18% GST, INR calculations, and Indian Rupees amount-in-words.
 - MCA001 sequential invoice numbering and searchable invoice history.
-- Reopen and reprint old invoices; prepare WhatsApp/Gmail messages. Download/print the PDF and attach it yourself; no false delivery confirmation.
+- Enter customer details and WhatsApp number on each invoice. Reopen and reprint invoices; WhatsApp opens a message addressed to the entered customer number, where you must review/send it and attach the PDF manually if desired.
 - A4 monochrome invoice print style. QR is omitted until the owner uploads the approved payment QR.
 - Business logo and racing background assets are used in the workspace; invoice printing keeps the logo monochrome and the paper white.
 - Settings for business details, series and payment terms; full reset in Settings with exact phrase `RESET ALL DATA`.
