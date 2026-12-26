@@ -43,20 +43,9 @@ function showToast(message, kind = "") {
   state.toastTimer = setTimeout(() => { toast.className = "toast"; }, 3300);
 }
 
-function carSvg(className = "") {
-  return `<svg class="${className}" viewBox="0 0 120 62" fill="none" aria-hidden="true">
-    <path d="M8 39c4-3 9-5 16-6l16-18c4-5 9-7 16-7h25c7 0 13 3 17 9l8 13 8 4 2 9H8z"
-      stroke="currentColor" stroke-width="4" stroke-linejoin="round"/>
-    <path d="m43 31 12-15c2-2 4-3 8-3h17c4 0 8 2 10 5l8 13zM10 40h19m57 0h24"
-      stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
-    <circle cx="34" cy="43" r="10" fill="#082b55" stroke="currentColor" stroke-width="4"/>
-    <circle cx="91" cy="43" r="10" fill="#082b55" stroke="currentColor" stroke-width="4"/>
-  </svg>`;
-}
-
 function loginView(error = "") {
   root.innerHTML = `<main class="login-shell"><section class="login-card">
-    <div class="brand-mark">${carSvg()}<strong>MUSCLE CARS<br>ACCESSORIES<small>Gear Up Your Ride</small></strong></div>
+    <div class="brand-mark"><img class="brand-logo" src="./assets/business-logo.png" alt="Muscle Cars Accessories logo"></div>
     <h1>Billing workspace</h1><p class="sub">Sign in to manage invoices and customers.</p>
     <div class="alert ${error ? "show" : ""}">${esc(error)}</div>
     <form id="login-form" class="form-grid">
@@ -115,7 +104,7 @@ async function loadWorkspace() {
 function renderShell() {
   root.innerHTML = `<div class="app-shell">
     <header class="topbar">
-      <div class="topbar-left"><div class="brand-mark">${carSvg()}<strong>MUSCLE CARS<br>ACCESSORIES</strong></div>
+      <div class="topbar-left"><div class="brand-mark"><img class="brand-logo" src="./assets/business-logo.png" alt="Muscle Cars Accessories"></div>
         <span class="topbar-divider"></span><span class="tagline">${esc(state.settings?.tagline || "Gear Up Your Ride")}</span></div>
       <div class="topbar-right"><button class="series-pill" data-page="new">${esc(state.settings?.prefix || "MCA")}<span aria-hidden="true"> ▾</span></button>
         <button class="user-chip" data-page="settings">◉ &nbsp;${esc(state.user?.username || "Admin")} ▾</button></div>
@@ -248,7 +237,8 @@ function previewMarkup(invoice = null) {
   const rows = [...lines];
   while (rows.length < 8) rows.push(null);
   return `<article class="invoice-paper">
-    <header class="invoice-title">${carSvg("invoice-logo")}<h2>${esc(settings.business_name || "MUSCLE CARS ACCESSORIES")}</h2>
+    <header class="invoice-title"><img class="invoice-logo" src="./assets/business-logo.png" alt="Muscle Cars Accessories logo">
+      <h2>${esc(settings.business_name || "MUSCLE CARS ACCESSORIES")}</h2>
       <div class="business-address">${esc(settings.address || "")}</div><h3>SALES INVOICE</h3></header>
     <section class="billto-grid"><div><strong class="billto-label">BILL TO</strong>
       <p><b>Customer / Party Name:</b> &nbsp;${esc(name)}</p><p><b>Address:</b> &nbsp;${esc(address)}</p></div>
