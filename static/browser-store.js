@@ -44,7 +44,19 @@
       item.gst_amount ??= "0.00";
     }
   }
-  const persist = () => localStorage.setItem(STORE_KEY, JSON.stringify(state));
+  const LOCAL_STORAGE_ESTIMATE_BYTES = 5 * 1024 * 1024;
+  const storageStatus = () => {
+    const stored = localStorage.getItem(STORE_KEY) || "";
+    const usedBytes = stored.length * 2;
+    const remainingPercent = Math.max(0, Math.min(100,
+      Math.floor((1 - usedBytes / LOCAL_STORAGE_ESTIMATE_BYTES) * 100)));
+    return { usedBytes, quotaBytes: LOCAL_STORAGE_ESTIMATE_BYTES, remainingPercent };
+  };
+  window.mcaStorageStatus = storageStatus;
+  const persist = () => {
+    localStorage.setItem(STORE_KEY, JSON.stringify(state));
+    window.dispatchEvent(new Event("mca-storage-change"));
+  };
   window.mcaDownloadBackup = () => {
     const { password, ...backup } = state;
     const blob = new Blob([JSON.stringify({ format: "mca-billing-backup-v1", ...backup }, null, 2)], {

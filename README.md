@@ -16,6 +16,8 @@ GitHub Pages hosts static files only; it cannot run the Python/SQLite backend. T
 
 The demo's login is only a convenience lock, not secure authentication: its initial password and code are public. Do not use the Pages demo for private or sensitive customer information, and do not treat it as the protected business system of record.
 
+The dashboard storage gauge estimates remaining browser storage against an approximate 5 MiB budget. Actual limits vary by browser/device, and clearing browser site data can remove invoices regardless of the gauge. Download a JSON backup regularly.
+
 For private real-business data, use the local Python/SQLite version below on a trusted device, or deploy the server behind a secure host with persistent storage, HTTPS and backups. Free static GitHub hosting alone cannot provide that server/database.
 
 ## Run locally with a persistent SQLite database

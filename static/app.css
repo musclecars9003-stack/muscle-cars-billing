@@ -112,6 +112,26 @@ button { cursor: pointer; }
 .page-heading { display:flex; align-items:center; justify-content:space-between; gap:14px; margin:0 0 19px; }
 .page-heading h1 { margin:0; color:#fff; font-size:26px; text-shadow:0 2px 6px #00132f; }
 .page-heading p { margin:5px 0 0; color:#eaf3fc; font-size:14px; text-shadow:0 1px 4px #00132f; }
+.dashboard-actions { display:flex; align-items:center; gap:10px; }
+.storage-gauge {
+  --gauge-color:#15803d;
+  display:flex; align-items:center; gap:5px; height:40px; min-width:154px;
+  padding:2px 8px; border:1px solid #c9d8e9;
+  border-radius:10px; color:var(--navy); background:#fff; box-shadow:0 3px 8px #082b5520;
+}
+.storage-gauge.storage-yellow { --gauge-color:#a16207; }
+.storage-gauge.storage-red { --gauge-color:#b42318; }
+.storage-gauge.storage-unknown { --gauge-color:#64748b; justify-content:center; min-width:96px; }
+.storage-gauge-dial { width:48px; height:34px; flex:none; overflow:visible; }
+.storage-gauge-track, .storage-gauge-fill { fill:none; stroke-width:7; stroke-linecap:round; }
+.storage-gauge-track { stroke:#e2e8f0; }
+.storage-gauge-fill { stroke:var(--gauge-color); transition:stroke-dashoffset .35s ease; }
+.storage-gauge-needle { fill:none; stroke:var(--navy); stroke-width:2; stroke-linecap:round; }
+.storage-gauge-hub { fill:var(--navy); }
+.storage-gauge-copy { display:grid; line-height:1; white-space:nowrap; }
+.storage-gauge-copy b, .storage-gauge-value { color:var(--gauge-color); font-size:15px; font-weight:850; }
+.storage-gauge-copy small, .storage-gauge-label { margin-top:3px; color:#475569; font-size:9px; font-weight:700; white-space:nowrap; }
+.storage-gauge-detail { margin-left:auto; color:#64748b; font-size:9px; white-space:nowrap; }
 .cards { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:15px; margin-bottom:19px; }
 .stat-card, .panel, .invoice-editor, .preview-panel {
   background:white; border:1px solid #d3e1ef; border-radius:13px; box-shadow:0 5px 18px #09284c0d;
@@ -251,6 +271,8 @@ tbody tr:hover { background:#f3f8fd; }
   .page-heading p { font-size:12px; }
   .page-heading { flex-wrap:wrap; }
   .page-heading > div:first-child { width:100%; }
+  .page-heading > .dashboard-actions { width:100%; justify-content:flex-end; }
+  .storage-gauge { min-width:148px; }
   .page-heading > .toolbar { width:100%; gap:6px; }
   .page-heading > .toolbar .btn { flex:1 1 43%; font-size:12px; padding:8px; }
   .cards { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }

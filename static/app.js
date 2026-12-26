@@ -20,6 +20,33 @@ const esc = value => String(value ?? "").replace(/[&<>"']/g, char => ({
 const money = value => new Intl.NumberFormat("en-IN", {
   style: "currency", currency: "INR", minimumFractionDigits: 2
 }).format(Number(value || 0));
+function storageGaugeMarkup() {
+  const status = window.mcaStorageStatus?.();
+  if (!status) {
+    return `<div class="storage-gauge storage-unknown" title="Browser storage estimate is available in the hosted browser-only app">
+      <span class="storage-gauge-value">N/A</span><span class="storage-gauge-label">Storage</span></div>`;
+  }
+  const remaining = status.remainingPercent;
+  const color = remaining >= 60 ? "green" : remaining >= 45 ? "yellow" : "red";
+  const circumference = 113.1;
+  const offset = circumference * (1 - remaining / 100);
+  const needleAngle = (remaining - 50) * 1.8;
+  const used = (status.usedBytes / (1024 * 1024)).toFixed(2);
+  const quota = (status.quotaBytes / (1024 * 1024)).toFixed(0);
+  const title = `Estimated browser storage: ${remaining}% left (${used} MiB used of approximately ${quota} MiB). Download backups regularly.`;
+  return `<div class="storage-gauge storage-${color}" role="img"
+      aria-label="Estimated browser storage: ${remaining}% left" title="${esc(title)}">
+      <svg class="storage-gauge-dial" viewBox="0 0 96 52" aria-hidden="true">
+        <path class="storage-gauge-track" d="M8 46a40 40 0 0 1 80 0"/>
+        <path class="storage-gauge-fill" d="M8 46a40 40 0 0 1 80 0"
+          stroke-dasharray="${circumference}" stroke-dashoffset="${offset}"/>
+        <path class="storage-gauge-needle" d="M48 44 48 22" transform="rotate(${needleAngle} 48 44)"/>
+        <circle class="storage-gauge-hub" cx="48" cy="44" r="3"/>
+      </svg>
+      <span class="storage-gauge-copy"><b>${remaining}%</b><small>Storage left</small></span>
+      <span class="storage-gauge-detail">${used}/${quota} MiB</span>
+    </div>`;
+}
 function navIcon(name) {
   const paths = {
     dashboard: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',
@@ -194,7 +221,7 @@ function billTotals() {
 function renderDashboard() {
   const data = state.dashboard || { invoice_count: 0, sales: "0.00", customer_count: 0, recent: [] };
   pageContent().innerHTML = `<div class="page-heading"><div><h1>Dashboard</h1><p>Overview of your billing activity</p></div>
-    <button class="btn" id="quick-new">＋ New Bill</button></div>
+    <div class="dashboard-actions">${storageGaugeMarkup()}<button class="btn" id="quick-new">＋ New Bill</button></div></div>
     <div class="warning-box" style="margin-bottom:16px"><strong>Free browser-only hosting:</strong>
       invoices stay in this browser and do not sync to your other devices. The login is not private or secure.
       Do not store sensitive customer data. Download a backup from Settings regularly and print invoices you need to keep.</div>
@@ -210,6 +237,11 @@ function renderDashboard() {
   pageContent().querySelector("#all-invoices").onclick = () => navigate("invoices");
   bindInvoiceOpen();
 }
+
+window.addEventListener("mca-storage-change", () => {
+  const gauge = pageContent()?.querySelector(".storage-gauge");
+  if (gauge) gauge.outerHTML = storageGaugeMarkup();
+});
 
 function invoiceTable(rows, compact = false) {
   if (!rows.length) return `<div class="empty">No invoices yet. Start by creating your first bill.</div>`;
